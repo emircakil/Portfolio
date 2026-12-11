@@ -282,7 +282,7 @@ function useReveal() {
 // wires light up around the cursor, and small signals run along them.
 // ——————————————————————————————————————————
 type Pt = { x: number; y: number };
-type Trace = { pts: Pt[]; len: number };
+type Trace = { pts: Pt[]; len: number; chip?: number }; // chip = index of the chip the wire leaves from
 type Board = { traces: Trace[]; chips: { x: number; y: number; w: number; h: number }[] };
 
 const DIRS: Pt[] = [
@@ -302,7 +302,7 @@ function buildBoard(W: number, H: number, cell: number): Board {
   const board: Board = { traces: [], chips: [] };
 
   // Grow one wire from a cell, turning 45° between segments
-  const grow = (c0: number, r0: number, d0: number, maxSegs: number) => {
+  const grow = (c0: number, r0: number, d0: number, maxSegs: number, chip?: number) => {
     let c = c0, r = r0, d = d0;
     const cells: Pt[] = [{ x: c, y: r }];
     for (let s = 0; s < maxSegs; s++) {
@@ -321,7 +321,7 @@ function buildBoard(W: number, H: number, cell: number): Board {
     const pts = cells.map((p) => ({ x: p.x * cell, y: p.y * cell }));
     let len = 0;
     for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-    if (len > cell * 2) board.traces.push({ pts, len });
+    if (len > cell * 2) board.traces.push({ pts, len, chip });
   };
 
   // Chips with pins that send wires outward
@@ -336,14 +336,15 @@ function buildBoard(W: number, H: number, cell: number): Board {
       for (let x = cx - 2; x <= cx + cw + 2; x++) if (inside(x, y) && !free(x, y)) { clear = false; break; }
     if (!clear) continue;
     for (let y = cy; y <= cy + ch; y++) for (let x = cx; x <= cx + cw; x++) mark(x, y);
+    const id = board.chips.length;
     board.chips.push({ x: cx * cell, y: cy * cell, w: cw * cell, h: ch * cell });
     for (let x = cx + 1; x < cx + cw; x++) {
-      if (Math.random() < 0.85) grow(x, cy, 6, 4);
-      if (Math.random() < 0.85) grow(x, cy + ch, 2, 4);
+      if (Math.random() < 0.85) grow(x, cy, 6, 4, id);
+      if (Math.random() < 0.85) grow(x, cy + ch, 2, 4, id);
     }
     for (let y = cy + 1; y < cy + ch; y++) {
-      if (Math.random() < 0.85) grow(cx, y, 4, 4);
-      if (Math.random() < 0.85) grow(cx + cw, y, 0, 4);
+      if (Math.random() < 0.85) grow(cx, y, 4, 4, id);
+      if (Math.random() < 0.85) grow(cx + cw, y, 0, 4, id);
     }
   }
 
@@ -399,6 +400,36 @@ function pointAt(t: Trace, d: number): Pt {
   return t.pts[t.pts.length - 1];
 }
 
+// Soft round glow, pre-rendered once per colour so drawing it every frame is cheap
+function makeGlow(rgb: string, size = 64) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, `rgba(${rgb},0.9)`);
+  grad.addColorStop(0.25, `rgba(${rgb},0.35)`);
+  grad.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return c;
+}
+
+const SIGNAL_COLORS = [
+  { rgb: "125,211,252", weight: 0.7 }, // cyan
+  { rgb: "167,139,250", weight: 0.18 }, // violet
+  { rgb: "214,240,255", weight: 0.12 }, // white-blue
+];
+
+type Signal = {
+  t: Trace;
+  d: number;
+  speed: number;
+  trail: number;
+  rev: boolean;
+  color: number;
+};
+type Flash = { x: number; y: number; age: number; color: number };
+
 function CircuitBackground() {
   const ref = React.useRef<HTMLCanvasElement | null>(null);
 
@@ -408,17 +439,58 @@ function CircuitBackground() {
     const base = document.createElement("canvas");
     const bright = document.createElement("canvas");
     const spot = document.createElement("canvas");
-    const prefersReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+    const glows = SIGNAL_COLORS.map((c) => makeGlow(c.rgb));
+    // Windows "animation effects off" sets prefers-reduced-motion. The signals keep
+    // running anyway, so the board looks the same on PC and phone.
 
     const MARGIN = 60; // extra board around the viewport for the parallax
     const SPOT = 220; // radius of the cursor glow
     let dpr = 1, W = 0, H = 0, raf = 0;
     let board: Board = { traces: [], chips: [] };
-    let pool: Trace[] = [];
-    let signals: { t: Trace; d: number; speed: number }[] = [];
+    let loosePool: Trace[] = [];
+    let chipTraces: Trace[][] = [];
+    let chipEnergy: number[] = [];
+    let signals: Signal[] = [];
+    let flashes: Flash[] = [];
+    let maxSignals = 14;
+    let spawnTimer = 0;
     const mouse = { x: 0, y: 0, tx: 0, ty: 0, active: false };
 
-    const pick = () => pool[Math.floor(Math.random() * pool.length)];
+    const pickColor = () => {
+      let r = Math.random();
+      for (let i = 0; i < SIGNAL_COLORS.length; i++) {
+        r -= SIGNAL_COLORS[i].weight;
+        if (r <= 0) return i;
+      }
+      return 0;
+    };
+    const makeSignal = (t: Trace, rev: boolean, color: number, delay = 0): Signal => ({
+      t,
+      d: -delay, // negative distance = waiting to start
+      speed: 110 + Math.random() * 110,
+      trail: 70 + Math.random() * 60,
+      rev,
+      color,
+    });
+
+    // Either a chip "fires" a small burst out of its pins, or a lone pulse runs along a loose wire
+    function spawn() {
+      const chipIds = chipTraces.map((l, i) => (l.length ? i : -1)).filter((i) => i >= 0);
+      if (chipIds.length && Math.random() < 0.55) {
+        const id = chipIds[Math.floor(Math.random() * chipIds.length)];
+        const wires = chipTraces[id];
+        const n = Math.min(wires.length, 1 + Math.floor(Math.random() * 3));
+        const color = pickColor();
+        chipEnergy[id] = 1;
+        for (let i = 0; i < n; i++) {
+          const t = wires[Math.floor(Math.random() * wires.length)];
+          signals.push(makeSignal(t, false, color, i * 18));
+        }
+      } else if (loosePool.length) {
+        const t = loosePool[Math.floor(Math.random() * loosePool.length)];
+        signals.push(makeSignal(t, Math.random() < 0.5, pickColor()));
+      }
+    }
 
     function setup() {
       dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
@@ -444,16 +516,23 @@ function CircuitBackground() {
       }
       spot.width = spot.height = Math.floor(SPOT * 2 * dpr);
 
-      pool = board.traces.filter((t) => t.len > 140);
-      if (!pool.length) pool = board.traces;
-      signals = pool.length
-        ? Array.from({ length: Math.min(W < 640 ? 8 : 16, pool.length) }, () => ({ t: pick(), d: Math.random() * 120, speed: 45 + Math.random() * 75 }))
-        : [];
+      loosePool = board.traces.filter((t) => t.chip === undefined && t.len > 120);
+      chipTraces = board.chips.map((_, i) => board.traces.filter((t) => t.chip === i));
+      chipEnergy = board.chips.map(() => 0);
+      maxSignals = W < 640 ? 7 : 14;
+      signals = [];
+      flashes = [];
+      for (let i = 0; i < maxSignals; i++) spawn();
+      // spread the first wave along the wires so the board doesn't start empty
+      for (const sg of signals) sg.d = Math.random() * sg.t.len * 0.8;
       if (!mouse.active) {
         mouse.x = mouse.tx = W / 2;
         mouse.y = mouse.ty = H / 2;
       }
     }
+
+    // Point on a wire, measured from either end
+    const at = (sg: Signal, d: number) => pointAt(sg.t, sg.rev ? sg.t.len - d : d);
 
     let last = performance.now();
     function frame(now: number) {
@@ -467,6 +546,7 @@ function CircuitBackground() {
       const oy = -MARGIN + ((H / 2 - mouse.y) / (H / 2 || 1)) * MARGIN * 0.7;
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "source-over";
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(base, ox * dpr, oy * dpr);
 
@@ -486,33 +566,99 @@ function CircuitBackground() {
         ctx.drawImage(spot, (mouse.x - SPOT) * dpr, (mouse.y - SPOT) * dpr);
       }
 
-      // Signals running along the wires
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.lineWidth = 1.6;
-      for (const sg of signals) {
-        sg.d += sg.speed * (prefersReduced ? 0 : dt);
-        if (sg.d > sg.t.len) {
-          sg.t = pick();
-          sg.d = 0;
+      ctx.globalCompositeOperation = "lighter"; // light adds up like real glow
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // Chips glow when they fire, with a faint idle shimmer
+      board.chips.forEach((c, i) => {
+        chipEnergy[i] = Math.max(0, chipEnergy[i] - dt * 1.4);
+        const idle = 0.05 + 0.04 * Math.sin(now / 900 + i * 1.7);
+        const e = Math.max(idle, chipEnergy[i]);
+        const x = c.x + ox, y = c.y + oy;
+        ctx.fillStyle = `rgba(59,130,246,${e * 0.12})`;
+        ctx.fillRect(x, y, c.w, c.h);
+        ctx.strokeStyle = `rgba(125,211,252,${e * 0.8})`;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(x, y, c.w, c.h);
+        ctx.strokeStyle = `rgba(125,211,252,${e * 0.45})`;
+        ctx.strokeRect(x + 8, y + 8, c.w - 16, c.h - 16);
+        if (chipEnergy[i] > 0.05) {
+          const r = Math.max(c.w, c.h) * (1.6 - chipEnergy[i] * 0.4);
+          ctx.globalAlpha = chipEnergy[i] * 0.5;
+          ctx.drawImage(glows[0], x + c.w / 2 - r / 2, y + c.h / 2 - r / 2, r, r);
+          ctx.globalAlpha = 1;
         }
-        const p = pointAt(sg.t, sg.d);
-        const tail = pointAt(sg.t, Math.max(0, sg.d - 28));
-        const x = p.x + ox, y = p.y + oy;
-        const grad = ctx.createLinearGradient(tail.x + ox, tail.y + oy, x, y);
-        grad.addColorStop(0, "rgba(143,211,255,0)");
-        grad.addColorStop(1, "rgba(143,211,255,0.8)");
-        ctx.strokeStyle = grad;
+      });
+
+      // Pulses with a tapered trail that follows the wire around corners
+      const STEPS = 10;
+      signals = signals.filter((sg) => {
+        sg.d += sg.speed * dt;
+        if (sg.d < 0) return true; // still waiting in a burst
+        const head = Math.min(sg.d, sg.t.len);
+        const rgb = SIGNAL_COLORS[sg.color].rgb;
+        let prev = at(sg, head);
+        for (let i = 1; i <= STEPS; i++) {
+          const dd = head - (sg.trail * i) / STEPS;
+          if (dd < 0) break;
+          const p = at(sg, dd);
+          const k = 1 - (i - 1) / STEPS;
+          ctx.strokeStyle = `rgba(${rgb},${0.85 * k * k})`;
+          ctx.lineWidth = 0.6 + 1.8 * k;
+          ctx.beginPath();
+          ctx.moveTo(prev.x + ox, prev.y + oy);
+          ctx.lineTo(p.x + ox, p.y + oy);
+          ctx.stroke();
+          prev = p;
+        }
+        const hp = at(sg, head);
+        const hx = hp.x + ox, hy = hp.y + oy;
+        const flicker = 0.85 + Math.random() * 0.15;
+        ctx.globalAlpha = flicker;
+        ctx.drawImage(glows[sg.color], hx - 14, hy - 14, 28, 28);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "rgba(255,255,255,0.95)";
         ctx.beginPath();
-        ctx.moveTo(tail.x + ox, tail.y + oy);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-        ctx.fillStyle = "rgba(200,235,255,0.95)";
-        ctx.beginPath();
-        ctx.arc(x, y, 1.6, 0, Math.PI * 2);
+        ctx.arc(hx, hy, 1.5, 0, Math.PI * 2);
         ctx.fill();
+
+        // Arrived: flash the pad, keep the trail draining into it, then retire
+        if (sg.d >= sg.t.len) {
+          if (sg.d - sg.speed * dt < sg.t.len) flashes.push({ x: hp.x, y: hp.y, age: 0, color: sg.color });
+          return sg.d < sg.t.len + sg.trail;
+        }
+        return true;
+      });
+
+      // Pad flashes: expanding ring + glow
+      flashes = flashes.filter((f) => {
+        f.age += dt;
+        const k = 1 - f.age / 0.7;
+        if (k <= 0) return false;
+        const rgb = SIGNAL_COLORS[f.color].rgb;
+        const x = f.x + ox, y = f.y + oy;
+        ctx.strokeStyle = `rgba(${rgb},${k * 0.9})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(x, y, 2.6 + (1 - k) * 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = k;
+        ctx.drawImage(glows[f.color], x - 18, y - 18, 36, 36);
+        ctx.globalAlpha = 1;
+        return true;
+      });
+      ctx.globalCompositeOperation = "source-over";
+
+      // Keep the board busy, but not crowded
+      spawnTimer -= dt;
+      if (spawnTimer <= 0 && signals.length < maxSignals) {
+        spawn();
+        spawnTimer = 0.12 + Math.random() * 0.5;
       }
 
-      if (!prefersReduced) raf = requestAnimationFrame(frame);
+      raf = requestAnimationFrame(frame);
     }
 
     const onMove = (e: PointerEvent) => {
@@ -524,7 +670,6 @@ function CircuitBackground() {
         mouse.x = e.clientX;
         mouse.y = e.clientY;
       }
-      if (prefersReduced) frame(performance.now());
     };
     let resizeTimer = 0;
     const onResize = () => {
@@ -534,20 +679,28 @@ function CircuitBackground() {
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         setup();
-        if (prefersReduced) frame(performance.now());
       }, 150);
+    };
+    // Pause when the tab is hidden
+    const onVisibility = () => {
+      if (document.hidden) cancelAnimationFrame(raf);
+      else {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
     };
 
     setup();
-    if (prefersReduced) frame(performance.now());
-    else raf = requestAnimationFrame(frame);
+    raf = requestAnimationFrame(frame);
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("resize", onResize, { passive: true });
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(resizeTimer);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("resize", onResize);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
