@@ -241,9 +241,17 @@ const projects: Project[] = [
 const FILTERS: ("All" | Engine)[] = ["All", "Unreal Engine", "Unity", "Other"];
 const INITIAL_COUNT = 6;
 
-const skills = ["C++", "C#", "Java", "SQL", "Unreal Engine", "Blueprints", "Unity", "Git", "Jira", "Trello", "PostgreSQL"];
+const skills = ["C++", "C#", "Java", "SQL", "Unreal Engine", "Blueprints", "Unity", "Aseprite", "Pixel Art", "Git", "Jira", "Trello", "PostgreSQL"];
 
-const education = { school: "Fırat University", years: "2020 – 2026", degree: "B.S. in Computer Engineering" };
+const education: { school: string; degree: string; years: string; note?: string }[] = [
+  { school: "Fırat University", degree: "Bachelor of Engineering, Computer Engineering", years: "Jan 2021 – Jan 2026" },
+  { school: "Fırat University", degree: "English Preparatory", years: "Oct 2020 – Jun 2021" },
+  {
+    school: "Google Game and App Academy",
+    degree: "Participant",
+    years: "Nov 2022 – Aug 2023",
+  },
+];
 
 const LINKS = {
   github: "https://github.com/emircakil",
@@ -492,10 +500,17 @@ function CircuitBackground() {
       }
     }
 
+    // Tallest the visible area gets on a phone (address bar hidden), so the
+    // fixed canvas always reaches the bottom of the screen.
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:100vh;height:100lvh;visibility:hidden;pointer-events:none";
+    document.body.appendChild(probe);
+    const viewportH = () => Math.max(window.innerHeight, probe.offsetHeight);
+
     function setup() {
       dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
       W = window.innerWidth;
-      H = window.innerHeight;
+      H = viewportH();
       canvas.width = Math.floor(W * dpr);
       canvas.height = Math.floor(H * dpr);
       canvas.style.width = W + "px";
@@ -675,7 +690,14 @@ function CircuitBackground() {
     const onResize = () => {
       // Phones change innerHeight while scrolling (address bar). Only rebuild
       // the board when the width changes or the height changes a lot.
-      if (window.innerWidth === W && Math.abs(window.innerHeight - H) < 160) return;
+      if (window.innerWidth === W && Math.abs(viewportH() - H) < 160) {
+        // Just grow/shrink the canvas to the new height. The board was built
+        // 160px taller than the screen, so there are wires to fill the gap.
+        H = viewportH();
+        canvas.height = Math.floor(H * dpr);
+        canvas.style.height = H + "px";
+        return;
+      }
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         setup();
@@ -701,6 +723,7 @@ function CircuitBackground() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
+      probe.remove();
     };
   }, []);
 
@@ -851,7 +874,7 @@ export default function App() {
               <span className="dot" /> Game Developer at Skyfect Entertainment
             </p>
             <h1 className="hero__name">Emirhan Aydın Çakıl</h1>
-            <p className="hero__role">Mid-Level Game Developer · Unity &amp; Unreal Engine</p>
+            <p className="hero__role">Computer Engineer · Mid-Level Game Developer</p>
             <p className="hero__blurb">
               I enjoy writing clean code and building gameplay systems that actually feel fun. Solving problems is kind of my
               obsession, to the point where I can’t stop until I figure it out.
@@ -914,9 +937,6 @@ export default function App() {
                 difficult challenges, maybe a little too much sometimes, as I have a hard time letting go until I find a
                 solution.
               </p>
-              <a className="btn btn--primary" href={cv} download="EmirhanCakil_CV.pdf">
-                Download CV
-              </a>
             </div>
             <div className="about__side reveal">
               <h3 className="about__sub">Skills &amp; Tools</h3>
@@ -926,11 +946,16 @@ export default function App() {
                 ))}
               </ul>
               <h3 className="about__sub">Education</h3>
-              <p className="edu">
-                <strong>{education.school}</strong>
-                <br />
-                {education.degree} · {education.years}
-              </p>
+              <ul className="edu">
+                {education.map((e) => (
+                  <li key={e.school + e.degree}>
+                    <strong>{e.school}</strong>
+                    <span className="edu__degree">{e.degree}</span>
+                    <span className="edu__years">{e.years}</span>
+                    {e.note && <span className="edu__note">{e.note}</span>}
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </section>
@@ -1074,8 +1099,12 @@ main{position:relative;z-index:1}
 .about__sub:not(:first-child){margin-top:32px}
 .skills{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
 .skills li{padding:7px 14px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:14px;font-weight:500}
-.about .edu{margin:0}
+.edu{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.edu li{display:flex;flex-direction:column;padding-left:14px;border-left:2px solid var(--line)}
 .edu strong{color:var(--text)}
+.edu__degree{color:#c4c7d4}
+.edu__years{color:var(--muted);font-size:.9em}
+.edu__note{color:var(--muted);font-size:.9em;margin-top:4px}
 
 /* Contact */
 .contact{text-align:center;padding-top:96px;padding-bottom:64px}
