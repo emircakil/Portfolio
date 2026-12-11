@@ -1,5 +1,5 @@
 import React from "react";
-import me from "./assets/me.jpg";
+import me from "./assets/avatar.png";
 import cv from "./assets/cv.pdf";
 import thumbProject1 from "./assets/thumbs/project1.jpg";
 import thumbProject2 from "./assets/thumbs/project2.jpg";
@@ -363,9 +363,9 @@ function buildBoard(W: number, H: number, cell: number): Board {
 function paintBoard(ctx: CanvasRenderingContext2D, board: Board, color: string, alpha: number) {
   ctx.strokeStyle = color;
   ctx.globalAlpha = alpha;
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.lineWidth = 1.2;
+  ctx.lineJoin = "miter";
+  ctx.lineCap = "square";
+  ctx.lineWidth = 3;
   for (const t of board.traces) {
     ctx.beginPath();
     ctx.moveTo(t.pts[0].x, t.pts[0].y);
@@ -373,7 +373,7 @@ function paintBoard(ctx: CanvasRenderingContext2D, board: Board, color: string, 
     ctx.stroke();
     const e = t.pts[t.pts.length - 1]; // via at the end of the wire
     ctx.beginPath();
-    ctx.arc(e.x, e.y, 2.6, 0, Math.PI * 2);
+    ctx.arc(e.x, e.y, 4, 0, Math.PI * 2);
     ctx.stroke();
   }
   for (const c of board.chips) {
@@ -415,9 +415,9 @@ function makeGlow(rgb: string, size = 64) {
 }
 
 const SIGNAL_COLORS = [
-  { rgb: "125,211,252", weight: 0.7 }, // cyan
-  { rgb: "167,139,250", weight: 0.18 }, // violet
-  { rgb: "214,240,255", weight: 0.12 }, // white-blue
+  { rgb: "57,255,136", weight: 0.65 }, // phosphor green
+  { rgb: "255,196,0", weight: 0.22 }, // amber
+  { rgb: "255,62,165", weight: 0.13 }, // hot pink
 ];
 
 type Signal = {
@@ -493,7 +493,7 @@ function CircuitBackground() {
     }
 
     function setup() {
-      dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      dpr = 1 / 3;
       W = window.innerWidth;
       H = window.innerHeight;
       canvas.width = Math.floor(W * dpr);
@@ -504,8 +504,8 @@ function CircuitBackground() {
       const bw = W + MARGIN * 2, bh = H + MARGIN * 2 + 160;
       board = buildBoard(bw, bh, W < 640 ? 20 : 24);
       const layers: [HTMLCanvasElement, string, number][] = [
-        [base, "#4f7dff", 0.2],
-        [bright, "#8fd3ff", 1],
+        [base, "#1f9d55", 0.55],
+        [bright, "#7dffb0", 1],
       ];
       for (const [cv, color, a] of layers) {
         cv.width = Math.floor(bw * dpr);
@@ -577,12 +577,12 @@ function CircuitBackground() {
         const idle = 0.05 + 0.04 * Math.sin(now / 900 + i * 1.7);
         const e = Math.max(idle, chipEnergy[i]);
         const x = c.x + ox, y = c.y + oy;
-        ctx.fillStyle = `rgba(59,130,246,${e * 0.12})`;
+        ctx.fillStyle = `rgba(57,255,136,${e * 0.1})`;
         ctx.fillRect(x, y, c.w, c.h);
-        ctx.strokeStyle = `rgba(125,211,252,${e * 0.8})`;
+        ctx.strokeStyle = `rgba(57,255,136,${e * 0.8})`;
         ctx.lineWidth = 1.4;
         ctx.strokeRect(x, y, c.w, c.h);
-        ctx.strokeStyle = `rgba(125,211,252,${e * 0.45})`;
+        ctx.strokeStyle = `rgba(57,255,136,${e * 0.45})`;
         ctx.strokeRect(x + 8, y + 8, c.w - 16, c.h - 16);
         if (chipEnergy[i] > 0.05) {
           const r = Math.max(c.w, c.h) * (1.6 - chipEnergy[i] * 0.4);
@@ -606,7 +606,7 @@ function CircuitBackground() {
           const p = at(sg, dd);
           const k = 1 - (i - 1) / STEPS;
           ctx.strokeStyle = `rgba(${rgb},${0.85 * k * k})`;
-          ctx.lineWidth = 0.6 + 1.8 * k;
+          ctx.lineWidth = 3 + 3 * k;
           ctx.beginPath();
           ctx.moveTo(prev.x + ox, prev.y + oy);
           ctx.lineTo(p.x + ox, p.y + oy);
@@ -617,11 +617,11 @@ function CircuitBackground() {
         const hx = hp.x + ox, hy = hp.y + oy;
         const flicker = 0.85 + Math.random() * 0.15;
         ctx.globalAlpha = flicker;
-        ctx.drawImage(glows[sg.color], hx - 14, hy - 14, 28, 28);
+        ctx.drawImage(glows[sg.color], hx - 18, hy - 18, 36, 36);
         ctx.globalAlpha = 1;
         ctx.fillStyle = "rgba(255,255,255,0.95)";
         ctx.beginPath();
-        ctx.arc(hx, hy, 1.5, 0, Math.PI * 2);
+        ctx.arc(hx, hy, 3, 0, Math.PI * 2);
         ctx.fill();
 
         // Arrived: flash the pad, keep the trail draining into it, then retire
@@ -976,7 +976,7 @@ a{color:inherit;text-decoration:none}
 img{display:block;max-width:100%}
 ::selection{background:rgba(59,158,255,.35)}
 
-#circuit-canvas{position:fixed;inset:0;z-index:0;pointer-events:none}
+#circuit-canvas{position:fixed;inset:0;z-index:0;pointer-events:none;image-rendering:pixelated}
 main{position:relative;z-index:1}
 .container{max-width:1040px;margin:0 auto;padding-left:24px;padding-right:24px}
 
@@ -1132,6 +1132,102 @@ main{position:relative;z-index:1}
 @media (hover:none){
   .project:hover .project__media{transform:none}
   .project:hover .project__tech{opacity:1}
+}
+
+/* ================= RETRO THEME ================= */
+:root{
+  --bg:#0a0a14;
+  --band:#12122a;
+  --line:#2a2a55;
+  --text:#e9f5e1;
+  --muted:#8f9bb8;
+  --accent:#39ff88;
+  --accent-hover:#7dffb0;
+  --amber:#ffc400;
+  --pink:#ff3ea5;
+  --pixel:'Press Start 2P',monospace;
+  --font:'VT323',ui-monospace,monospace;
+}
+body{font-size:22px;line-height:1.35;letter-spacing:.3px}
+/* CRT scanlines + vignette */
+body::after{content:"";position:fixed;inset:0;z-index:20;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 2px 3px),
+             radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.55) 100%)}
+h1,h2,h3,.nav__name,.btn,.section-title,.about__sub,.xp__now,.filters button,.project__tech{font-family:var(--pixel);font-weight:400;letter-spacing:0}
+.nav__name{font-size:12px;color:var(--amber);text-shadow:2px 2px 0 #7a3b00}
+.nav__links{font-size:20px}
+.nav.is-scrolled{background:rgba(10,10,20,.92);border-bottom:3px solid var(--line)}
+.btn{border-radius:0;font-size:11px;padding:14px 18px;box-shadow:4px 4px 0 #000;transition:transform .08s,box-shadow .08s}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 #000}
+.btn:active{transform:translate(4px,4px);box-shadow:0 0 0 #000}
+.btn--primary{background:var(--accent);color:#0a0a14}
+.btn--primary:hover{background:var(--accent-hover)}
+.btn--outline{border:3px solid var(--accent);color:var(--accent);background:transparent}
+.btn--sm{padding:9px 12px;font-size:10px}
+.icon-btn{border-radius:0;border:3px solid var(--line);box-shadow:3px 3px 0 #000;color:var(--text)}
+.icon-btn:hover{border-color:var(--amber);color:var(--amber)}
+.hero__avatar{border-radius:0;border:4px solid var(--accent);box-shadow:8px 8px 0 #000,0 0 0 4px var(--bg),0 0 0 8px var(--pink)}
+.hero__status{font-size:20px;color:var(--amber)}
+.dot{border-radius:0;background:var(--accent);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.hero__name{font-size:clamp(22px,3.6vw,40px);line-height:1.35;color:#fff;text-shadow:4px 4px 0 var(--pink),8px 8px 0 #000}
+.hero__role{font-size:24px;color:var(--accent)}
+.hero__role::before{content:"> "}
+.hero__role::after{content:"_";animation:blink 1s steps(2) infinite}
+.hero__blurb{color:#c9d3e8;font-size:22px}
+.section-title{font-size:14px;color:var(--amber);border-left:6px solid var(--amber);padding-left:14px}
+.section-title::before{content:"▶ "}
+.xp__item{border-top:3px dashed var(--line)}
+.xp__item:last-child{border-bottom:3px dashed var(--line)}
+.xp__when{font-size:20px}
+.xp__now{font-size:9px;border-radius:0;border:2px solid var(--accent);color:var(--accent);padding:5px 8px}
+.xp__role{font-size:15px;line-height:1.5;color:#fff}
+.xp__company{color:var(--amber);font-size:21px}
+.xp ul{color:#c9d3e8;list-style:none;padding-left:0}
+.xp li::before{content:"■ ";color:var(--pink)}
+.filters button{border-radius:0;font-size:10px;border:3px solid var(--line);padding:10px 12px;box-shadow:3px 3px 0 #000}
+.filters button span{font-size:9px}
+.filters button.is-active{background:var(--amber);border-color:var(--amber);color:#0a0a14}
+.project__media{border-radius:0;border:4px solid #fff;box-shadow:6px 6px 0 #000}
+.project:hover .project__media{transform:translate(-2px,-2px);box-shadow:8px 8px 0 var(--pink)}
+.project__media img{image-rendering:pixelated}
+.project__tech{border-radius:0;font-size:8px;padding:6px 8px;background:#000;color:var(--accent)}
+.project__title{font-size:12px;line-height:1.6;color:#fff;margin-top:6px}
+.project__year{font-size:19px;color:var(--amber)}
+.project__desc{font-size:20px;color:#c9d3e8;line-height:1.25}
+.project__links{font-size:20px}
+.project__links a{color:var(--accent)}
+.project__links a::before{content:"[";color:var(--muted)}
+.project__links a::after{content:"]";color:var(--muted)}
+.projects__more .btn{color:var(--accent)}
+.band{border-top:4px solid var(--pink);border-bottom:4px solid var(--pink);background:
+  repeating-linear-gradient(90deg,rgba(255,255,255,.02) 0 2px,transparent 2px 24px),var(--band)}
+.about__title,.contact h2{font-size:24px;color:var(--amber);text-shadow:3px 3px 0 #7a3b00}
+.about__lead{font-size:24px!important}
+.about p{color:#c9d3e8}
+.about__side{border-left:3px dashed var(--line)}
+.about__sub{font-size:10px;color:var(--pink)}
+.skills li{border-radius:0;border:2px solid var(--accent);color:var(--accent);background:rgba(57,255,136,.06);font-size:20px;padding:4px 10px}
+.contact__links a{border-radius:0;border:3px solid var(--line);box-shadow:3px 3px 0 #000;font-size:20px}
+.contact__links a:hover{border-color:var(--accent)}
+.footer{font-size:18px}
+.footer::before{content:"GAME OVER? PRESS START  ";color:var(--pink)}
+.nav__toggle{border-radius:0;border:3px solid var(--line)}
+.nav__toggle span{border-radius:0;height:3px;background:var(--accent)}
+@media (max-width:720px){
+  .nav__name{font-size:11px;line-height:1.5}
+  .nav__links a{font-size:22px}
+  .nav__toggle span{left:10px;right:10px}
+}
+@media (max-width:560px){
+  .nav__cv{display:none}
+  .nav__toggle{margin-left:auto}
+}
+@media (max-width:560px){
+  .hero__name{font-size:22px}
+  .hero__role{font-size:20px}
+  .about__title,.contact h2{font-size:18px}
+  .footer::before{content:"PRESS START  "}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
